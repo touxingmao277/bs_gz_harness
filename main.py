@@ -31,6 +31,8 @@ def main():
         except (EOFError,KeyboardInterrupt): print(); break
         if text == '/quit': break
         if not text: continue
-        print('Agent:',agent.chat(session,text))
+        print('Agent: ', end='', flush=True)
+        agent.chat(session,text,on_text=lambda part: print(part,end='',flush=True))
+        print()
 
 if __name__ == '__main__': main()

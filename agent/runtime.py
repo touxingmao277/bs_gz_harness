@@ -33,12 +33,24 @@ class Agent:
         result = [{'role':'system','content':SYSTEM}]
         if omitted: result.append({'role':'system','content':'历史摘要（较早内容，可能不完整）：\n'+summary})
         return result + [m for turn in selected for m in turn]
-    def chat(self, session, text):
+    def chat(self, session, text, on_text=None):
         if not session.strip() or not text.strip(): raise ValueError('会话和输入不能为空')
         self.store.append(session, {'role':'user','content':text})
         for _ in range(self.max_steps):
+            partial = ''
             try:
-                response = self.model.complete(self.context(session),self.tools.definitions)
+                if on_text is not None and hasattr(self.model, 'stream'):
+                    response = None
+                    for event in self.model.stream(self.context(session),self.tools.definitions):
+                        if event['type'] == 'text':
+                            partial += event['text']
+                            on_text(event['text'])
+                        elif event['type'] == 'message': response = event['message']
+                else:
+                    response = self.model.complete(self.context(session),self.tools.definitions)
+                    if on_text is not None and response.get('content'):
+                        partial = response['content']
+                        on_text(partial)
                 if not isinstance(response,dict): raise ValueError('模型响应格式错误')
                 calls = response.get('tool_calls') or []
                 content = response.get('content')
@@ -59,8 +71,11 @@ class Agent:
                     self.store.append(session,{'role':'tool','tool_call_id':call['id'],'content':result})
             except Exception as exc:
                 message = '模型或运行错误：'+str(exc)
-                self.store.append(session,{'role':'assistant','content':message})
-                return message
+                output = (partial + '\n' if partial else '') + message
+                if on_text is not None: on_text(('\n' if partial else '') + message)
+                self.store.append(session,{'role':'assistant','content':output})
+                return output
         message = '已达到工具调用轮次上限，请缩小请求范围后重试。'
+        if on_text is not None: on_text(message)
         self.store.append(session,{'role':'assistant','content':message})
         return message
