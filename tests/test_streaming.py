@@ -16,6 +16,22 @@ def chunk(delta, finish=None):
     return {'choices':[{'index':0,'delta':delta,'finish_reason':finish}]}
 
 class StreamingTests(unittest.TestCase):
+    def test_reasoning_fragments_are_extracted_separately(self):
+        response=sse(chunk({'reasoning_content':'先计算'}),chunk({'reasoning_content':'再回答'}),chunk({'content':'5'}),chunk({},'stop'))
+        model=OpenAICompatibleModel('key','https://example.invalid/v1','model')
+        with patch('agent.model.request.urlopen',return_value=response):
+            events=list(model.stream([],[]))
+        self.assertEqual(events[-1]['message']['reasoning_content'],'先计算再回答')
+        self.assertEqual([e['text'] for e in events if e['type']=='text'],['5'])
+
+    def test_reasoning_is_saved_in_trace_not_mixed_into_answer(self):
+        response=sse(chunk({'reasoning_content':'使用计算器'}),chunk({'content':'5'}),chunk({},'stop'))
+        with tempfile.TemporaryDirectory() as d, patch('agent.model.request.urlopen',return_value=response):
+            store=Storage(Path(d)/'db'); output=[]
+            result=Agent(store,OpenAICompatibleModel('key','https://example.invalid/v1','model')).chat('a','hi',on_text=output.append)
+            self.assertEqual(result,'5')
+            self.assertEqual(output,['5'])
+            self.assertEqual(store.trace('a')[0]['reasoning_content'],'使用计算器')
     def test_model_streams_text_before_response_ends(self):
         response=sse(chunk({'content':'你好'}),chunk({'content':'世界'}),chunk({},'stop'))
         model=OpenAICompatibleModel('key','https://example.invalid/v1','model')

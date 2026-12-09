@@ -24,7 +24,7 @@ class OpenAICompatibleModel:
         try:
             with request.urlopen(req,timeout=self.timeout) as response: payload = json.load(response)
             message = payload['choices'][0]['message']
-            return {'content':message.get('content'),'tool_calls':message.get('tool_calls') or []}
+            return {'content':message.get('content'),'tool_calls':message.get('tool_calls') or [],'reasoning_content':message.get('reasoning_content')}
         except error.HTTPError as exc:
             raise RuntimeError(f'模型接口返回 HTTP {exc.code}') from exc
         except (KeyError,IndexError,TypeError,ValueError) as exc:
@@ -34,6 +34,7 @@ class OpenAICompatibleModel:
         data = json.dumps({'model':self.model,'messages':messages,'tools':tools,'tool_choice':'auto','stream':True},ensure_ascii=False).encode('utf-8')
         req = request.Request(self.base_url+'/chat/completions',data=data,headers={'Authorization':'Bearer '+self.api_key,'Content-Type':'application/json','Accept':'text/event-stream'},method='POST')
         content = ''
+        reasoning = ''
         calls = {}
         finished = False
         try:
@@ -57,6 +58,10 @@ class OpenAICompatibleModel:
                     for choice in payload.get('choices',[]):
                         if choice.get('index',0) != 0: continue
                         delta = choice.get('delta') or {}
+                        reason_part = delta.get('reasoning_content')
+                        if reason_part is not None:
+                            if not isinstance(reason_part,str): raise ValueError('无效推理分片')
+                            reasoning += reason_part
                         part = delta.get('content')
                         if part:
                             if not isinstance(part,str): raise ValueError('无效文本分片')
@@ -71,7 +76,7 @@ class OpenAICompatibleModel:
                             for key in ('name','arguments'):
                                 if fn.get(key): call['function'][key] += fn[key]
             if not finished: raise RuntimeError('模型流意外中断')
-            yield {'type':'message','message':{'content':content or None,'tool_calls':[calls[i] for i in sorted(calls)]}}
+            yield {'type':'message','message':{'content':content or None,'tool_calls':[calls[i] for i in sorted(calls)],'reasoning_content':reasoning or None}}
         except error.HTTPError as exc:
             raise RuntimeError(f'模型接口返回 HTTP {exc.code}') from exc
         except (KeyError,TypeError,ValueError,UnicodeError) as exc:

@@ -54,7 +54,10 @@ class Agent:
                 if not isinstance(response,dict): raise ValueError('模型响应格式错误')
                 calls = response.get('tool_calls') or []
                 content = response.get('content')
+                reasoning = response.get('reasoning_content')
                 if not isinstance(calls,list) or (content is not None and not isinstance(content,str)): raise ValueError('模型响应格式错误')
+                if reasoning is not None and not isinstance(reasoning,str): raise ValueError('模型推理字段格式错误')
+                if reasoning: self.store.log(session,{'reasoning_content':reasoning})
                 if not calls:
                     if not content: raise ValueError('模型返回空答案')
                     self.store.append(session,{'role':'assistant','content':content})
