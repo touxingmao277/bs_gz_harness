@@ -1,3 +1,9 @@
+"""使用本地 HTTP 服务验证完整流式调用链路。
+
+测试服务模拟模型先调用 todo，再根据工具结果返回答案，用于验证请求
+体中的 stream 参数、tool 消息传递、session 隔离和多轮追问。
+"""
+
 import json
 import tempfile
 import threading
@@ -11,7 +17,10 @@ from agent.storage import Storage
 
 
 class HTTPFlowTests(unittest.TestCase):
+    """覆盖真实 HTTP 传输边界的测试集合。"""
+
     def test_real_http_stream_tool_and_followup(self):
+        # 用线程启动临时 HTTP 服务，避免依赖外部模型和网络。
         requests = []
 
         class Handler(BaseHTTPRequestHandler):
